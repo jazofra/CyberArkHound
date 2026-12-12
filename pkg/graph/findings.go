@@ -205,8 +205,8 @@ func ComputeFindings(og *OpenGraph) []Finding {
 	for _, e := range og.InternalEdges {
 		switch e.Kind {
 		case "CyberArk_CanBackup":
-			// One object per principal: a Backup All Safes holder has an
-			// edge to every safe, and listing each would bury the others.
+			// One object per user: a backup user usually reaches every
+			// safe, and listing each pair would bury the others.
 			if !backupPrincipals[e.Start.Value] {
 				backupPrincipals[e.Start.Value] = true
 				objects["BACKUP_PATH_EXPOSURE"] = append(objects["BACKUP_PATH_EXPOSURE"],
@@ -266,9 +266,9 @@ func ComputeFindings(og *OpenGraph) []Finding {
 		},
 		{
 			ID:       "BACKUP_PATH_EXPOSURE",
-			Title:    "Principals who can copy safes out of the Vault (backup rights)",
+			Title:    "Users who can copy safes out of the Vault (backup rights)",
 			Severity: "Medium",
-			Detail:   "Users and groups with the backupSafe permission or the Backup All Safes authorization (CyberArk_CanBackup). They can replicate safes' encrypted files to a machine they control; with the Vault's key material (recprv.key, or server.key with the Vault database or Backup.key) the copy decrypts offline, bypassing safe permissions, dual control and the audit trail. Built-in Backup Users and DR Users are expected: review their members and where the key files are kept.",
+			Detail:   "Users holding both the Backup All Safes authorization and the backupSafe permission on at least one safe, directly or through a group (CyberArk_CanBackup). They can replicate those safes' encrypted files to a machine they run PAReplicate on; with the Vault's key material (recprv.key, or server.key with the Vault database or Backup.key) the copy decrypts offline, bypassing safe permissions, dual control and the audit trail. The predefined Backup user is expected: review the others and where the key files are kept.",
 		},
 		{
 			ID:       "GRANT_WITHOUT_ACCESS",

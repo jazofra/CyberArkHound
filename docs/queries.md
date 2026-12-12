@@ -279,21 +279,18 @@ RETURN p
 
 Backup rights copy a safe's encrypted files out of the Vault; see [Vault backup and key-material tradecraft](vault-backup-tradecraft.md). The edge is non-traversable, so these queries name it explicitly.
 ```cypher
-// Who can back up each safe, directly or through groups
-MATCH p=(m)-[:CyberArk_MemberOf*0..]->(x)-[:CyberArk_CanBackup]->(s:CyberArk_Safe)
-RETURN p
+// Who can back up each safe, with the groups that give them backupSafe
+MATCH p=(u:CyberArk_User)-[:CyberArk_CanBackup]->(s:CyberArk_Safe)
+OPTIONAL MATCH g=(u)-[:CyberArk_MemberOf*1..]->(:CyberArk_Group)
+RETURN p, g
 
-// Users holding the Backup All Safes vault authorization (one edge per safe)
-MATCH p=(u:CyberArk_User)-[:CyberArk_CanBackup {source: "vaultAuthorization"}]->(s:CyberArk_Safe)
-RETURN p
-
-// Principals with both the authorization and the per-safe permission on the same safe
-MATCH p=(u:CyberArk_User)-[:CyberArk_CanBackup {source: "vaultAuthorization"}]->(s:CyberArk_Safe)
-WHERE (u)-[:CyberArk_MemberOf*0..]->()-[:CyberArk_CanBackup {source: "safeMember"}]->(s)
-RETURN p
+// Users with Backup All Safes but no backupSafe yet: one group membership away
+MATCH (u:CyberArk_User {backupAllSafes: true})
+WHERE NOT (u)-[:CyberArk_CanBackup]->()
+RETURN u
 
 // Credentials a backup copy of a safe would hold
-MATCH p=(x)-[:CyberArk_CanBackup]->(s:CyberArk_Safe)-[:CyberArk_Contains]->(a:CyberArk_Account)
+MATCH p=(u:CyberArk_User)-[:CyberArk_CanBackup]->(s:CyberArk_Safe)-[:CyberArk_Contains]->(a:CyberArk_Account)
 RETURN p
 ```
 
@@ -335,8 +332,8 @@ MATCH p=(s:CyberArk_Safe)-[:CyberArk_Contains]->(a:CyberArk_Account)
 WHERE s.managingCPM IS NULL OR s.managingCPM = ""
 RETURN p
 
-// Principals who can copy safes out of the Vault (Medium)
-MATCH p=(principal)-[:CyberArk_CanBackup]->(s:CyberArk_Safe)
+// Users who can copy safes out of the Vault (Medium)
+MATCH p=(u:CyberArk_User)-[:CyberArk_CanBackup]->(s:CyberArk_Safe)
 RETURN p
 
 // Principals who can grant themselves access to a safe whose accounts they cannot use today (Medium)

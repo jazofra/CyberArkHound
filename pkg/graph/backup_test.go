@@ -8,64 +8,97 @@ import (
 	"github.com/jazofra/CyberArkHound/pkg/models"
 )
 
-// backupVault has two safes. "Backup Users" holds backupSafe on Prod, an
-// expired membership holds it on Dev, and the backup user holds the Backup
-// All Safes authorization (in its display form) as well as group membership.
+// backupVault has three safes and checks CyberArk's rule that a backup needs
+// both the Backup All Safes authorization and backupSafe on the safe:
+//   - Backup holds the authorization (display form) and gets backupSafe on
+//     Prod through Backup Users, and on Ops through a nested group.
+//   - replicator holds the authorization (API form) and backupSafe on Dev
+//     directly, plus Prod through Backup Users.
+//   - operator is in Backup Users but lacks the authorization: no edge.
+//   - authOnly holds the authorization but no backupSafe anywhere: no edge.
+//   - former's backupSafe membership on Dev has expired.
 func backupVault() BuildInput {
 	now := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	backup := map[string]interface{}{"backupSafe": true, "listAccounts": true}
 	return BuildInput{
 		Now:     now,
 		PVWATag: "PVWA",
 		Users: []models.User{
-			{Username: "Backup", VaultAuthorization: []interface{}{"Backup All Safes", "AuditUsers"}},
+			{Username: "Backup", VaultAuthorization: []interface{}{"Backup All Safes", "AuditUsers"},
+				GroupsMembership: []models.UserGroupMembership{{GroupName: "Backup Users"}, {GroupName: "Nested Inner"}}},
 			{Username: "replicator", VaultAuthorization: []interface{}{"BackupAllSafes"}},
-			{Username: "auditor", VaultAuthorization: []interface{}{"AuditUsers"}},
-			{Username: "former"},
+			{Username: "operator", VaultAuthorization: []interface{}{"AuditUsers"}},
+			{Username: "authOnly", VaultAuthorization: []interface{}{"BackupAllSafes"}},
+			{Username: "former", VaultAuthorization: []interface{}{"BackupAllSafes"}},
 		},
-		Groups: []models.Group{{GroupName: "Backup Users"}},
+		Groups: []models.Group{
+			{GroupName: "Backup Users", Members: []models.GroupMember{
+				{MemberName: "replicator", MemberType: "User"}, {MemberName: "operator", MemberType: "User"}}},
+			{GroupName: "Nested Inner"},
+			{GroupName: "Nested Outer", Members: []models.GroupMember{{MemberName: "Nested Inner", MemberType: "Group"}}},
+		},
 		Safes: []models.Safe{
 			{SafeName: "Prod", SafeUrlId: "Prod", ManagingCPM: "PasswordManager"},
 			{SafeName: "Dev", SafeUrlId: "Dev", ManagingCPM: "PasswordManager"},
+			{SafeName: "Ops", SafeUrlId: "Ops", ManagingCPM: "PasswordManager"},
 		},
 		SafeMembers: []models.SafeMember{
-			{MemberName: "Backup Users", MemberType: "Group", SafeName: "Prod",
-				Permissions: map[string]interface{}{"backupSafe": true, "listAccounts": true}},
+			{MemberName: "Backup Users", MemberType: "Group", SafeName: "Prod", Permissions: backup},
+			{MemberName: "Nested Outer", MemberType: "Group", SafeName: "Ops", Permissions: backup},
+			{MemberName: "replicator", MemberType: "User", SafeName: "Dev", Permissions: backup},
 			{MemberName: "former", MemberType: "User", SafeName: "Dev",
-				MembershipExpirationDate: float64(now.Add(-time.Hour).Unix()),
-				Permissions:              map[string]interface{}{"backupSafe": true}},
-			{MemberName: "auditor", MemberType: "User", SafeName: "Dev",
+				MembershipExpirationDate: float64(now.Add(-time.Hour).Unix()), Permissions: backup},
+			{MemberName: "authOnly", MemberType: "User", SafeName: "Dev",
 				Permissions: map[string]interface{}{"backupSafe": false, "listAccounts": true}},
 		},
 	}
 }
 
-func TestCanBackupEdges(t *testing.T) {
+func TestCanBackupRequiresAuthorizationAndSafePermission(t *testing.T) {
 	og, err := BuildOpenGraph(backupVault(), quietLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	type key struct{ start, end, source string }
-	got := make(map[key]bool)
+	type key struct{ start, end string }
+	got := make(map[key]*Edge)
 	for _, e := range edgesOfKind(og, "CyberArk_CanBackup") {
-		got[key{e.Start.Value, e.End.Value, stringProp(e.Props, "source")}] = true
+		got[key{e.Start.Value, e.End.Value}] = e
 	}
-	want := map[key]bool{
-		{"CAGROUP-BACKUP USERS-PVWA", "CASAFE-PROD-PVWA", "safeMember"}:      true,
-		{"CAUSER-BACKUP-PVWA", "CASAFE-PROD-PVWA", "vaultAuthorization"}:     true,
-		{"CAUSER-BACKUP-PVWA", "CASAFE-DEV-PVWA", "vaultAuthorization"}:      true,
-		{"CAUSER-REPLICATOR-PVWA", "CASAFE-PROD-PVWA", "vaultAuthorization"}: true,
-		{"CAUSER-REPLICATOR-PVWA", "CASAFE-DEV-PVWA", "vaultAuthorization"}:  true,
+	want := map[key]struct {
+		direct bool
+		via    string
+	}{
+		{"CAUSER-BACKUP-PVWA", "CASAFE-PROD-PVWA"}:     {false, "Backup Users"},
+		{"CAUSER-BACKUP-PVWA", "CASAFE-OPS-PVWA"}:      {false, "Nested Outer"},
+		{"CAUSER-REPLICATOR-PVWA", "CASAFE-PROD-PVWA"}: {false, "Backup Users"},
+		{"CAUSER-REPLICATOR-PVWA", "CASAFE-DEV-PVWA"}:  {true, ""},
 	}
-	for k := range want {
-		if !got[k] {
+	for k, w := range want {
+		e := got[k]
+		if e == nil {
 			t.Errorf("missing CyberArk_CanBackup edge %+v", k)
+			continue
+		}
+		if boolProp(e.Props, "direct") != w.direct {
+			t.Errorf("%+v direct = %v, want %v", k, e.Props["direct"], w.direct)
+		}
+		via, _ := e.Props["viaGroups"].([]string)
+		if strings.Join(via, ",") != w.via {
+			t.Errorf("%+v viaGroups = %v, want %q", k, via, w.via)
 		}
 	}
-	// No edge for the expired membership, nor for a permission set to false.
+	// No edge for operator (no authorization), authOnly (no safe
+	// permission), former (expired membership), or for any group.
 	for k := range got {
-		if !want[k] {
+		if _, ok := want[k]; !ok {
 			t.Errorf("unexpected CyberArk_CanBackup edge %+v", k)
+		}
+	}
+
+	for user, want := range map[string]bool{"BACKUP": true, "REPLICATOR": true, "AUTHONLY": true, "OPERATOR": false} {
+		if got := boolProp(og.Nodes["CAUSER-"+user+"-PVWA"].Properties, "backupAllSafes"); got != want {
+			t.Errorf("%s backupAllSafes = %v, want %v", user, got, want)
 		}
 	}
 
@@ -89,27 +122,35 @@ func TestBackupPathExposureFinding(t *testing.T) {
 	if f == nil {
 		t.Fatal("expected a BACKUP_PATH_EXPOSURE finding")
 	}
-	// One object per principal, however many safes it can back up.
+	// One object per user, however many safes it can back up.
 	ids := findingObjectIDs(f)
-	for _, id := range []string{"CAGROUP-BACKUP USERS-PVWA", "CAUSER-BACKUP-PVWA", "CAUSER-REPLICATOR-PVWA"} {
+	if f.Count != 2 || len(ids) != 2 {
+		t.Fatalf("BACKUP_PATH_EXPOSURE = %+v, want Backup and replicator", f.Objects)
+	}
+	for _, id := range []string{"CAUSER-BACKUP-PVWA", "CAUSER-REPLICATOR-PVWA"} {
 		if _, ok := ids[id]; !ok {
 			t.Errorf("BACKUP_PATH_EXPOSURE is missing %s: %+v", id, f.Objects)
 		}
-	}
-	if f.Count != 3 {
-		t.Errorf("BACKUP_PATH_EXPOSURE count = %d, want 3: %+v", f.Count, f.Objects)
 	}
 	if f.Objects[0].Name == "" {
 		t.Errorf("objects should carry names: %+v", f.Objects)
 	}
 }
 
-func TestBackupAllSafesWithoutSafes(t *testing.T) {
+func TestBackupMembershipCycleTerminates(t *testing.T) {
 	og, _ := BuildOpenGraph(BuildInput{
 		PVWATag: "PVWA",
-		Users:   []models.User{{Username: "replicator", VaultAuthorization: []interface{}{"BackupAllSafes"}}},
+		Users: []models.User{{Username: "u", VaultAuthorization: []interface{}{"BackupAllSafes"},
+			GroupsMembership: []models.UserGroupMembership{{GroupName: "A"}}}},
+		Groups: []models.Group{
+			{GroupName: "A", Members: []models.GroupMember{{MemberName: "B", MemberType: "Group"}}},
+			{GroupName: "B", Members: []models.GroupMember{{MemberName: "A", MemberType: "Group"}}},
+		},
+		Safes: []models.Safe{{SafeName: "S", SafeUrlId: "S"}},
+		SafeMembers: []models.SafeMember{{MemberName: "B", MemberType: "Group", SafeName: "S",
+			Permissions: map[string]interface{}{"backupSafe": true}}},
 	}, quietLogger())
-	if n := len(edgesOfKind(og, "CyberArk_CanBackup")); n != 0 {
-		t.Errorf("got %d CyberArk_CanBackup edges with no safes collected", n)
+	if n := len(edgesOfKind(og, "CyberArk_CanBackup")); n != 1 {
+		t.Errorf("got %d CyberArk_CanBackup edges through a membership cycle, want 1", n)
 	}
 }

@@ -300,7 +300,7 @@ var edgeEndpoints = map[string][2][]string{
 	"CyberArk_CCPAllowedFrom":         {{"CyberArk_Application"}, {"Computer"}},
 	"CyberArk_CanHijackViaReconcile":  {{"CyberArk_User", "CyberArk_Group"}, {"CyberArk_Account"}},
 	"CyberArk_CanApprove":             {{"CyberArk_User", "CyberArk_Group"}, {"CyberArk_Safe"}},
-	"CyberArk_CanBackup":              {{"CyberArk_User", "CyberArk_Group"}, {"CyberArk_Safe"}},
+	"CyberArk_CanBackup":              {{"CyberArk_User"}, {"CyberArk_Safe"}},
 	"CyberArk_MemberOf":               {{"CyberArk_User"}, {"CyberArk_Group"}},
 	"CyberArk_InstanceContains":       {{"CyberArk_Instance"}, {"CyberArk_Safe", "CyberArk_Platform", "CyberArk_PSMServer", "CyberArk_ConnectionComponent", "CyberArk_Application"}},
 	"CyberArk_Contains":               {{"CyberArk_Safe"}, {"CyberArk_Account"}},

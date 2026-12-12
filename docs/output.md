@@ -178,8 +178,7 @@ flowchart TD
  CyberArk_Group -- CyberArk_CanHijackViaReconcile<br>(addAccounts/manageSafe) --> CyberArk_Account
  CyberArk_User -. CyberArk_CanApprove<br>(dual control) .-> CyberArk_Safe
  CyberArk_Group -. CyberArk_CanApprove<br>(dual control) .-> CyberArk_Safe
- CyberArk_User -. CyberArk_CanBackup<br>(backupSafe/Backup All Safes) .-> CyberArk_Safe
- CyberArk_Group -. CyberArk_CanBackup<br>(backupSafe) .-> CyberArk_Safe
+ CyberArk_User -. CyberArk_CanBackup<br>(Backup All Safes + backupSafe) .-> CyberArk_Safe
  CyberArk_Safe -- CyberArk_Contains --> CyberArk_Account
  CyberArk_User -. CyberArk_Created .-> CyberArk_Safe
  CyberArk_User -- CyberArk_ManagedBy<br>(CPM) --> CyberArk_Safe
