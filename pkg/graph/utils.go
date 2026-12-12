@@ -404,6 +404,15 @@ var EscalationPermissions = map[string]bool{
 	"managesafemembers": true, // Add/remove members, modify permissions
 }
 
+// BackupSafePermission is the safe-member permission that lets a principal
+// replicate the safe's (encrypted) files out of the Vault, for example with
+// PAReplicate.
+const BackupSafePermission = "backupsafe"
+
+// BackupAllSafesAuthorization is the vault authorization that lets a user
+// back up every safe in the Vault, compared after NormPermName.
+const BackupAllSafesAuthorization = "backupallsafes"
+
 // Dual control permissions that govern approval workflows
 var DualControlPermissions = map[string]bool{
 	"accesswithoutconfirmation":   true, // Can bypass dual control approval

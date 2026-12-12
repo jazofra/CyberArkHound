@@ -12,7 +12,9 @@ import "sort"
 // Several of these findings map the tradecraft presented by Marat Nigmatullin
 // (FalconForce) in "4 GET requests = 3 Domain admins: CyberArk magic you didn't
 // know about" (SO-CON 2026): unrestricted CCP AppIDs, the default AIMWebService
-// application, and platforms with a wildcard AllowedSafes.
+// application, and platforms with a wildcard AllowedSafes. BACKUP_PATH_EXPOSURE
+// follows Synacktiv's cyberark-vault-dissector research, which showed that a
+// copy of the Vault data plus its key material decrypts offline.
 type Finding struct {
 	ID       string          `json:"id"`
 	Title    string          `json:"title"`
@@ -199,8 +201,17 @@ func ComputeFindings(og *OpenGraph) []Finding {
 	}
 
 	// Edge-derived findings.
+	backupPrincipals := make(map[string]bool)
 	for _, e := range og.InternalEdges {
 		switch e.Kind {
+		case "CyberArk_CanBackup":
+			// One object per user: a backup user usually reaches every
+			// safe, and listing each pair would bury the others.
+			if !backupPrincipals[e.Start.Value] {
+				backupPrincipals[e.Start.Value] = true
+				objects["BACKUP_PATH_EXPOSURE"] = append(objects["BACKUP_PATH_EXPOSURE"],
+					FindingObject{ID: e.Start.Value, Name: nodeName(e.Start.Value)})
+			}
 		case "CyberArk_CanRetrieveViaCCP":
 			if boolProp(e.Props, "canRetrievePassword") && boolProp(e.Props, "appIsUnrestricted") {
 				addEdge("CCP_UNRESTRICTED_RETRIEVAL", e)
@@ -252,6 +263,12 @@ func ComputeFindings(og *OpenGraph) []Finding {
 			Title:    "PSM-routed accounts without session isolation/recording",
 			Severity: "Medium",
 			Detail:   "Accounts brokered by a PSM server whose platform has session isolation or recording disabled — a quieter and easier target for breaking out of the published session to reach the PSM host and the credentials it brokers.",
+		},
+		{
+			ID:       "BACKUP_PATH_EXPOSURE",
+			Title:    "Users who can copy safes out of the Vault (backup rights)",
+			Severity: "Medium",
+			Detail:   "Users holding both the Backup All Safes authorization and the backupSafe permission on at least one safe, directly or through a group (CyberArk_CanBackup). They can replicate those safes' encrypted files to a machine they run PAReplicate on; with the Vault's key material (recprv.key, or server.key with the Vault database or Backup.key) the copy decrypts offline, bypassing safe permissions, dual control and the audit trail. The predefined Backup user is expected: review the others and where the key files are kept.",
 		},
 		{
 			ID:       "GRANT_WITHOUT_ACCESS",

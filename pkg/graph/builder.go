@@ -100,6 +100,10 @@ type builder struct {
 	// (privileged) reconcile account against a target of their choosing
 	// (Nigmatullin, SO-CON 2026).
 	safeManagers map[string][]reconcileManager
+
+	// backupSafeGrants lists, per principal (user or group node ID), the safes
+	// on which a current membership grants the backupSafe permission.
+	backupSafeGrants map[string][]string
 }
 
 func newBuilder(in BuildInput, logger *logrus.Logger) *builder {
@@ -140,6 +144,7 @@ func newBuilder(in BuildInput, logger *logrus.Logger) *builder {
 		appAllowedMachines:        make(map[string][]string),
 		appIsDefaultCCP:           make(map[string]bool),
 		safeManagers:              make(map[string][]reconcileManager),
+		backupSafeGrants:          make(map[string][]string),
 	}
 }
 
@@ -160,6 +165,7 @@ func BuildOpenGraph(in BuildInput, logger *logrus.Logger) (*OpenGraph, error) {
 	b.addAccounts()
 	b.addApplications()
 	b.addSafeMembers()
+	b.addBackupAuthorizations()
 	b.addAccountActivities()
 	b.addLinkedAccounts()
 	b.addPSMServers()
@@ -1242,6 +1248,7 @@ func (b *builder) addSafeMembers() {
 		accessWithoutConfirmation := false
 		canApproveL1 := false
 		canApproveL2 := false
+		canBackup := false
 		canManageAccounts := false
 		mgmtPermNames := make([]string, 0)
 
@@ -1265,6 +1272,8 @@ func (b *builder) addSafeMembers() {
 				canApproveL1 = true
 			case "requestsauthorizationlevel2":
 				canApproveL2 = true
+			case BackupSafePermission:
+				canBackup = true
 			}
 		}
 		sort.Strings(mgmtPermNames)
@@ -1278,6 +1287,7 @@ func (b *builder) addSafeMembers() {
 			"canGrantAccess":            canGrantAccess,
 			"accessWithoutConfirmation": accessWithoutConfirmation,
 			"canApproveRequests":        canApproveL1 || canApproveL2,
+			"canBackupSafe":             canBackup,
 		}
 		if sm.MembershipExpirationDate > 0 {
 			safePermDetail["membershipExpirationDate"] = UnixToISO8601(sm.MembershipExpirationDate)
@@ -1385,6 +1395,12 @@ func (b *builder) addSafeMembers() {
 				}, false)
 		}
 
+		// Backing up the safe also takes the Backup All Safes authorization,
+		// so the edge is drawn in addBackupAuthorizations.
+		if canBackup {
+			b.backupSafeGrants[memberNodeID] = append(b.backupSafeGrants[memberNodeID], safeNodeID)
+		}
+
 		// Create approval edges for dual control
 		if canApproveL1 || canApproveL2 {
 			approvalLevel := 1
@@ -1433,6 +1449,120 @@ func (b *builder) addSafeMembers() {
 			node.Properties["safePermissions"] = SanitizeProperties(map[string]interface{}{"perms": perms})["perms"]
 		}
 	}
+}
+
+// addBackupAuthorizations draws a CyberArk_CanBackup edge from each user to
+// each safe it can replicate out of the Vault. CyberArk's documentation (Use
+// the Backup Process) requires both halves: "a user must have the 'Backup All
+// Safes' user authorization and the 'Backup Safe' authorization in the Safe
+// being replicated". The authorization is read from the user's details; the
+// safe permission may be the user's own or come from any group it belongs to,
+// directly or through nested groups. Users holding the authorization are
+// marked backupAllSafes=true whether or not they hold the safe permission.
+//
+// A replication (PAReplicate) copies the safe's files and the Vault metadata
+// to the backup machine still encrypted, which is why the edge is not
+// traversable. Anyone who also obtains the Vault's key material — the recovery
+// private key (recprv.key), or the server key (server.key) with the Vault
+// database or the Backup.key — can decrypt that copy offline, outside the safe
+// permissions, dual control and the audit trail (Synacktiv,
+// cyberark-vault-dissector).
+func (b *builder) addBackupAuthorizations() {
+	// Groups each member belongs to directly, from both membership sources.
+	groupsOf := make(map[string][]string)
+	for key := range b.memberships {
+		groupsOf[key[0]] = append(groupsOf[key[0]], key[1])
+	}
+
+	holders, edges := 0, 0
+	for _, u := range b.in.Users {
+		if u.Username == "" || !hasVaultAuthorization(u.VaultAuthorization, BackupAllSafesAuthorization) {
+			continue
+		}
+		userNodeID := b.usersByUsername[u.Username]
+		node := b.og.Nodes[userNodeID]
+		if node == nil {
+			continue
+		}
+		holders++
+		node.Properties["backupAllSafes"] = true
+
+		// safe node ID -> how the user holds backupSafe on it.
+		type grant struct {
+			direct bool
+			groups map[string]bool
+		}
+		grants := make(map[string]*grant)
+		grantOf := func(safeNodeID string) *grant {
+			g := grants[safeNodeID]
+			if g == nil {
+				g = &grant{groups: make(map[string]bool)}
+				grants[safeNodeID] = g
+			}
+			return g
+		}
+		for _, safeNodeID := range b.backupSafeGrants[userNodeID] {
+			grantOf(safeNodeID).direct = true
+		}
+		// Walk the user's groups, nested ones included; seen guards cycles.
+		seen := map[string]bool{}
+		queue := append([]string(nil), groupsOf[userNodeID]...)
+		for len(queue) > 0 {
+			groupNodeID := queue[0]
+			queue = queue[1:]
+			if seen[groupNodeID] {
+				continue
+			}
+			seen[groupNodeID] = true
+			for _, safeNodeID := range b.backupSafeGrants[groupNodeID] {
+				name := groupNodeID
+				if gn := b.og.Nodes[groupNodeID]; gn != nil {
+					if n := stringProp(gn.Properties, "name"); n != "" {
+						name = n
+					}
+				} else if r, ok := b.referenced[groupNodeID]; ok && r.name != "" {
+					name = r.name
+				}
+				grantOf(safeNodeID).groups[name] = true
+			}
+			queue = append(queue, groupsOf[groupNodeID]...)
+		}
+
+		safeNodeIDs := make([]string, 0, len(grants))
+		for id := range grants {
+			safeNodeIDs = append(safeNodeIDs, id)
+		}
+		sort.Strings(safeNodeIDs)
+		for _, safeNodeID := range safeNodeIDs {
+			g := grants[safeNodeID]
+			viaGroups := make([]string, 0, len(g.groups))
+			for name := range g.groups {
+				viaGroups = append(viaGroups, name)
+			}
+			sort.Strings(viaGroups)
+			b.og.AddEdge("CyberArk_CanBackup", userNodeID, safeNodeID, "id", "id", map[string]interface{}{
+				"direct":    g.direct,
+				"viaGroups": viaGroups,
+				"inferred":  false,
+			}, false)
+			edges++
+		}
+	}
+	if holders > 0 {
+		b.logger.Infof("%d users hold the Backup All Safes authorization; %d user-safe pairs can be backed up", holders, edges)
+	}
+}
+
+// hasVaultAuthorization reports whether a user's vaultAuthorization list holds
+// the given authorization, compared after NormPermName so that both the API's
+// "BackupAllSafes" and the display form "Backup All Safes" match.
+func hasVaultAuthorization(auths []interface{}, want string) bool {
+	for _, a := range auths {
+		if s, ok := a.(string); ok && NormPermName(s) == want {
+			return true
+		}
+	}
+	return false
 }
 
 // addAccountActivities creates one CyberArk_UsedAccount edge per user and

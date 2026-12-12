@@ -31,6 +31,7 @@ var EdgeKinds = []string{
 	"CyberArk_CanHijackViaReconcile",
 	"CyberArk_CanGrantAccessTo",
 	"CyberArk_CanApprove",
+	"CyberArk_CanBackup",
 	"CyberArk_MemberOf",
 	"CyberArk_InstanceContains",
 	"CyberArk_Contains",
@@ -81,6 +82,10 @@ var EdgeTraversability = map[string]bool{
 	// Approval authority alone grants no credential access; it only matters in
 	// combination with a HasAccessTo edge on the same safe.
 	"CyberArk_CanApprove": false,
+	// Backup rights copy the safe's files still encrypted. Reading them also
+	// takes Vault key material (the recovery private key, or the server key
+	// with the Vault database or Backup.key), which the graph does not model.
+	"CyberArk_CanBackup": false,
 	// Members inherit all of the group's safe permissions.
 	"CyberArk_MemberOf": true,
 	// Structural scoping from the PVWA instance to its configuration objects.

@@ -74,6 +74,7 @@ var NodeInfoMap = map[string]NodeInfo{
 			"- `CyberArk_Contains` links the safe to its accounts; combine with the principals' `CyberArk_HasAccessTo` edges to map who can reach which credentials.\n" +
 			"- `CyberArk_CanGrantAccessTo` into the safe is a privilege-escalation primitive: a member with manageSafe/manageSafeMembers can add itself with retrieveAccounts and read every account inside.\n" +
 			"- `CyberArk_CanApprove` on the safe governs dual-control; watch for principals that can both request and approve access to the same safe.\n" +
+			"- `CyberArk_CanBackup` marks principals that can copy the safe's encrypted files out of the Vault; together with the Vault's key material (recprv.key, or server.key with the database or Backup.key) that copy decrypts offline, outside every safe control.\n" +
 			"- A safe without a managing CPM often holds stale, unrotated, or manually-managed credentials that may already be known or reused.",
 		OpsecNotes: "Safe membership additions and permission changes are logged in the Vault audit trail and appear immediately in PVWA safe management; SIEM integrations may alert in real time. " +
 			"Reusing an already-present compromised member is quieter than adding a new one. Account enumeration within a safe requires ListAccounts and is audited.",

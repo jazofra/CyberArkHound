@@ -28,6 +28,17 @@ _Queries: [Direct account access](queries.md#direct-account-access-cyberark_hasa
 
 _Queries: [Privilege escalation](queries.md#privilege-escalation-cyberark_cangrantaccessto)._
 
+### CyberArk_CanBackup (User → Safe)
+**Offline copy of the safe** - User can replicate the safe's files out of the Vault with PAReplicate. [CyberArk's documentation](https://docs.cyberark.com/pam-self-hosted/latest/en/content/pas%20inst/using-the-cyberark-backup-process.htm) requires both of:
+- `Backup All Safes`: the user's vault authorization (marked `backupAllSafes: true` on the user node)
+- `backupSafe`: the safe-member permission on that safe, held by the user or by any group it belongs to (nested groups included)
+
+The edge is drawn only where the user has both, so a user with only one half has no edge.
+
+**Attack path**: the copy is still encrypted, but whoever also holds the Vault's key material (`recprv.key`, or `server.key` with the Vault database or `Backup.key`) can decrypt it offline, outside safe permissions, dual control and the audit trail. Because that key material is not in the graph, the edge is **non-traversable**. See [Vault backup and key-material tradecraft](vault-backup-tradecraft.md).
+
+_Queries: [Vault backup](queries.md#vault-backup-cyberark_canbackup)._
+
 ### Edge Types Summary
 
 | Edge | Direction | Pathfinding | Source | Security Value |
@@ -38,6 +49,7 @@ _Queries: [Privilege escalation](queries.md#privilege-escalation-cyberark_cangra
 | `CyberArk_CanGrantAccessTo` | User/Group → Safe | Traversable (solid) | Safe member `manageSafe`/`manageSafeMembers` | Privilege escalation — can grant themselves account access |
 | `CyberArk_CanHijackViaReconcile` | User/Group → Account | Traversable (solid) | Safe member `addAccounts`/`manageSafe` + reconcile linked account (`GET /API/Accounts/{id}/LinkedAccounts`) | Privilege escalation — can coerce the CPM to reset a target's password using a privileged reconcile account ([Nigmatullin, SO-CON 2026](ccp-tradecraft.md#tradecraft-reference)) |
 | `CyberArk_CanApprove` | User/Group → Safe | Non-traversable (dashed) | Safe member `requestsAuthorizationLevel1`/`Level2` | Can approve dual-controlled access requests (L1/L2) |
+| `CyberArk_CanBackup` | User → Safe | Non-traversable (dashed) | The user's `Backup All Safes` vault authorization **and** `backupSafe` on the safe (directly or through a group) | Can copy the safe's encrypted files out of the Vault; with the Vault's key material the copy decrypts offline ([Synacktiv](vault-backup-tradecraft.md)) |
 | `CyberArk_UsedAccount` | User → Account | Non-traversable (dashed) | `GET /API/Accounts/{id}/Activities` | Actual usage audit trail — who really accessed what |
 | `CyberArk_LinkedTo` | Account → Account | Non-traversable (dashed) | `GET /API/Accounts/{id}/LinkedAccounts` | Logon/reconcile/additional credential chains — compromising the linked account propagates to all its dependents, against the edge direction (hence non-traversable) |
 | `CyberArk_Created` | User → Safe | Non-traversable (dashed) | Existing `Safe.Creator` field | Shows who created each safe (implicit ownership/access) |
@@ -144,6 +156,10 @@ When `--include-platforms` is not used, the platform policy cannot be checked. I
 
 **CyberArk_CanApprove Edge Properties:**
 - `approvalLevel`: Authorization level (1 or 2) — maps to `requestsAuthorizationLevel1` / `requestsAuthorizationLevel2` permissions
+
+**CyberArk_CanBackup Edge Properties:**
+- `direct`: `true` if the user holds `backupSafe` on the safe as a member itself
+- `viaGroups`: names of the groups whose safe membership gives the user `backupSafe` (empty when only direct)
 
 _Queries: [Dual control (approval) analysis](queries.md#dual-control-approval-analysis) and [Platforms & PSM infrastructure](queries.md#platforms--psm-infrastructure)._
 

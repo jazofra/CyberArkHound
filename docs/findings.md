@@ -16,6 +16,7 @@ At the end of each run, CyberArkHound logs a **Security Findings** summary deriv
 | Platforms with wildcard AllowedSafes (`.*`) | High | `CyberArk_Platform.allowedSafesIsWildcard` |
 | Reconcile-account hijack paths | High | `CyberArk_CanHijackViaReconcile` edges |
 | PSM-routed accounts without session isolation/recording | Medium | `CyberArk_Account.managedByPSM` + `sessionMonitoringEnabled`/`sessionRecordingEnabled` |
+| Users who can copy safes out of the Vault (backup rights) | Medium | `CyberArk_CanBackup` edges (one object per user) |
 | Principals who can grant themselves access they do not have | Medium | `CyberArk_CanGrantAccessTo` on a safe without `CyberArk_HasAccessTo` to its accounts |
 | Principals who bypass dual-control approval | Medium | `CyberArk_HasAccessTo.bypassesApproval` |
 | Dual control required but the safe has no approvers | Medium | `CyberArk_Account.dualControlWithoutApprovers` |
@@ -182,6 +183,14 @@ The three CCP findings (`CCP_UNRESTRICTED_APP`, `CCP_UNRESTRICTED_RETRIEVAL`, `C
   RETURN p ORDER BY a.lastModifiedTime
   ```
 - **Remediation:** assign a CPM to the safe and enable periodic change/verification on the accounts.
+
+### `BACKUP_PATH_EXPOSURE` — Users who can copy safes out of the Vault (Medium)
+
+- **What it is:** a user that holds the `Backup All Safes` vault authorization **and** the `backupSafe` permission on at least one safe, directly or through a group (`CyberArk_CanBackup`). [CyberArk's documentation](https://docs.cyberark.com/pam-self-hosted/latest/en/content/pas%20inst/using-the-cyberark-backup-process.htm) requires both to replicate a safe. Each user is listed once, whatever number of safes it can back up.
+- **Why it matters:** PAReplicate copies the safe's files and the Vault metadata to the machine it runs on. The copy is encrypted, but [Synacktiv showed](vault-backup-tradecraft.md) that with the Vault's key material (`recprv.key` alone, or `server.key` with the Vault database or `Backup.key`) it decrypts offline. That route bypasses safe permissions, dual control and the audit trail.
+- **Exploitable when:** you control the user, can reach the Vault from an allowed address to run PAReplicate, **and** can get the key material; or you can get an existing backup or DR copy plus the key material. Neither the copies nor the key files are visible to CyberArkHound.
+- **How to assess:** the predefined **Backup** user (through the **Backup Users** group) is expected. Review the other users, which host runs the replication, and where `recprv.key`, `server.key` and `Backup.key` are kept. Users with `backupAllSafes: true` but no edge are one group membership away; the [backup queries](queries.md#vault-backup-cyberark_canbackup) list them.
+- **Remediation:** keep `recprv.key` offline, protect `server.key` with an HSM, treat Vault, DR and backup hosts and their backups as Tier 0, give `Backup All Safes` only to the backup user, keep Backup Users membership minimal, and alert on replication from unexpected hosts.
 
 ### `GRANT_WITHOUT_ACCESS` — Principals who can grant themselves access they do not have (Medium)
 
