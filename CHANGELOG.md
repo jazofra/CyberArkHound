@@ -23,6 +23,12 @@ described by their [release notes](https://github.com/jazofra/CyberArkHound/rele
 
 ### Added
 
+- `CyberArk_CanBackup` edges (User/Group → Safe, non-traversable) for the
+  `backupSafe` safe permission and the `Backup All Safes` vault authorization,
+  the `BACKUP_PATH_EXPOSURE` finding, `canBackupSafe` in `safePermissions`,
+  and [Vault backup tradecraft](docs/vault-backup-tradecraft.md), based on
+  Synacktiv's cyberark-vault-dissector research. Extension schema v2.3.0:
+  re-upload `extension/schema.json`.
 - Findings: `GRANT_WITHOUT_ACCESS`, `DUAL_CONTROL_BYPASS`,
   `DUAL_CONTROL_NO_APPROVERS`, `INACTIVE_USER_WITH_ACCESS`,
   `ACCOUNT_NOT_MANAGED` and `UNLISTED_PRINCIPAL_WITH_ACCESS` (see

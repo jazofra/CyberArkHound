@@ -241,6 +241,7 @@ func TestPathfindingInvariants(t *testing.T) {
 		"CyberArk_LinkedTo",
 		"CyberArk_UsedAccount",
 		"CyberArk_CanApprove",
+		"CyberArk_CanBackup",
 		"CyberArk_InstanceContains",
 	}
 	for _, kind := range mustNotTraverse {

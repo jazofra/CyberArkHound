@@ -187,6 +187,7 @@ var NodeExploreSections = map[string][]ExploreSection{
 				{"Can use or retrieve accounts", match("(m)-[:CyberArk_HasAccessTo]->(:CyberArk_Account)<-[:CyberArk_Contains]-" + self("CyberArk_Safe"))},
 				{"Can manage the safe or its members", match("(m)-[:CyberArk_CanGrantAccessTo]->" + self("CyberArk_Safe"))},
 				{"Can approve access requests", match("(m)-[:CyberArk_CanApprove]->" + self("CyberArk_Safe"))},
+				{"Can back up the safe (encrypted copy)", match("(m)-[:CyberArk_CanBackup]->" + self("CyberArk_Safe"))},
 				{"CCP applications", match("(app:CyberArk_Application)-[:CyberArk_CanRetrieveViaCCP]->(:CyberArk_Account)<-[:CyberArk_Contains]-" + self("CyberArk_Safe"))},
 				{"Managing CPM and creator", match("(m:CyberArk_User)-[:CyberArk_ManagedBy|CyberArk_Created]->" + self("CyberArk_Safe"))},
 			},

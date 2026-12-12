@@ -275,6 +275,28 @@ WHERE (a)-[:CyberArk_SyncsToADUser]->(:User)
 RETURN p
 ```
 
+### Vault backup (`CyberArk_CanBackup`)
+
+Backup rights copy a safe's encrypted files out of the Vault; see [Vault backup and key-material tradecraft](vault-backup-tradecraft.md). The edge is non-traversable, so these queries name it explicitly.
+```cypher
+// Who can back up each safe, directly or through groups
+MATCH p=(m)-[:CyberArk_MemberOf*0..]->(x)-[:CyberArk_CanBackup]->(s:CyberArk_Safe)
+RETURN p
+
+// Users holding the Backup All Safes vault authorization (one edge per safe)
+MATCH p=(u:CyberArk_User)-[:CyberArk_CanBackup {source: "vaultAuthorization"}]->(s:CyberArk_Safe)
+RETURN p
+
+// Principals with both the authorization and the per-safe permission on the same safe
+MATCH p=(u:CyberArk_User)-[:CyberArk_CanBackup {source: "vaultAuthorization"}]->(s:CyberArk_Safe)
+WHERE (u)-[:CyberArk_MemberOf*0..]->()-[:CyberArk_CanBackup {source: "safeMember"}]->(s)
+RETURN p
+
+// Credentials a backup copy of a safe would hold
+MATCH p=(x)-[:CyberArk_CanBackup]->(s:CyberArk_Safe)-[:CyberArk_Contains]->(a:CyberArk_Account)
+RETURN p
+```
+
 ### Security-finding hunting queries
 
 These reproduce the end-of-run [Security Findings](findings.md#security-findings) summary as graph queries:
@@ -311,6 +333,10 @@ RETURN p
 // Safes with no managing CPM, and the unrotated credentials they hold (Medium)
 MATCH p=(s:CyberArk_Safe)-[:CyberArk_Contains]->(a:CyberArk_Account)
 WHERE s.managingCPM IS NULL OR s.managingCPM = ""
+RETURN p
+
+// Principals who can copy safes out of the Vault (Medium)
+MATCH p=(principal)-[:CyberArk_CanBackup]->(s:CyberArk_Safe)
 RETURN p
 
 // Principals who can grant themselves access to a safe whose accounts they cannot use today (Medium)

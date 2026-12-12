@@ -130,6 +130,29 @@ var EdgeInfoMap = map[string]EdgeInfo{
 			"https://docs.cyberark.com/pam-self-hosted/latest/en/content/pasimp/dualcontrolworkflow.htm",
 		},
 	},
+	"CyberArk_CanBackup": {
+		Description: "The source principal can back up the target safe: it holds the backupSafe safe-member permission (source=safeMember), or the user holds the Backup All Safes vault authorization (source=vaultAuthorization, one edge to every collected safe). " +
+			"A backup, made with the PAReplicate utility or by Disaster Recovery replication, copies the safe's files out of the Vault to a machine the backup user runs it from. The copy is still encrypted: each item's key is wrapped by the safe key and, separately, by the Vault's recovery public key. " +
+			"Synacktiv's cyberark-vault-dissector showed that whoever also holds the Vault's key material can decrypt such a copy offline: the recovery private key (recprv.key) alone, or the server key (server.key) together with the Vault database or the Backup.key. That decryption bypasses safe permissions, dual control and the Vault audit trail. " +
+			"Because the key material is not in the graph, this edge does not by itself give its target. Built-in members such as the Backup Users and DR Users groups are expected here; review who belongs to them and where the key files live. " +
+			"CyberArk sources differ on whether PAReplicate needs both the authorization and the per-safe permission, so an edge is drawn for either; principals with both (two edges with different sources) are the clearest candidates. Expired safe memberships create no edge.",
+		WindowsAbuse: "Backups use the PAReplicate utility from the Vault Backup Utility package, run on a machine that can reach the Vault (TCP 1858). With a credential file for the backup user:\n\n" +
+			"CreateCredFile.exe user.ini Password /Username <backupUser> /Password <password>\n" +
+			"PAReplicate.exe Vault.ini /LogonFromFile user.ini /FullBackup\n\n" +
+			"The replicated safe files remain encrypted. Decrypting them offline needs the Vault's key material, for example with Synacktiv's tool (authorized testing only):\n\n" +
+			"arkdissector -r recprv.key -id <replicated Safes\\Data\\<safe> folder>",
+		LinuxAbuse: "PAReplicate is a Windows utility; run the replication from a Windows host. Decrypting a copied safe offline works from Linux with Synacktiv's cyberark-vault-dissector (authorized testing only):\n\n" +
+			"pipx install git+https://github.com/synacktiv/cyberark-vault-dissector\n" +
+			"arkdissector -r recprv.key -id Safes/Data/<safe>/Root\n" +
+			"arkdissector -s server.key --ibd vault_safes.ibd -i \"Safes/Data/<safe>/Root/<item>\"",
+		OpsecNotes: "Replication logs on to the Vault as the backup user and is recorded in the Vault audit trail; backups normally run on a fixed schedule from a known backup server, so a replication from a new host or at an unusual time stands out. " +
+			"Decrypting a copy offline leaves no trace in the Vault at all, which is why the copies and the key files (recprv.key, server.key, Backup.key, and the .pass/.ini credential files on component and backup servers) must be protected like the Vault itself.",
+		References: []string{
+			"https://github.com/synacktiv/cyberark-vault-dissector",
+			"https://live.paloaltonetworks.com/t5/pam-self-hosted-articles/pareplicate-configuration-and-usage/ta-p/1429571",
+			"https://live.paloaltonetworks.com/t5/pam-self-hosted-articles/built-in-users-and-groups/ta-p/1427665",
+		},
+	},
 	"CyberArk_CanRetrieveViaCCP": {
 		Description: "The source CyberArk Application (AppID) is a member of the safe containing the target account with useAccounts and/or retrieveAccounts permission, " +
 			"and can therefore retrieve that account's credential through the Central Credential Provider (CCP / AIMWebService) REST API — typically with a single GET request and without any interactive PVWA login. " +

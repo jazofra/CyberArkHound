@@ -160,6 +160,7 @@ func BuildOpenGraph(in BuildInput, logger *logrus.Logger) (*OpenGraph, error) {
 	b.addAccounts()
 	b.addApplications()
 	b.addSafeMembers()
+	b.addBackupAuthorizations()
 	b.addAccountActivities()
 	b.addLinkedAccounts()
 	b.addPSMServers()
@@ -1242,6 +1243,7 @@ func (b *builder) addSafeMembers() {
 		accessWithoutConfirmation := false
 		canApproveL1 := false
 		canApproveL2 := false
+		canBackup := false
 		canManageAccounts := false
 		mgmtPermNames := make([]string, 0)
 
@@ -1265,6 +1267,8 @@ func (b *builder) addSafeMembers() {
 				canApproveL1 = true
 			case "requestsauthorizationlevel2":
 				canApproveL2 = true
+			case BackupSafePermission:
+				canBackup = true
 			}
 		}
 		sort.Strings(mgmtPermNames)
@@ -1278,6 +1282,7 @@ func (b *builder) addSafeMembers() {
 			"canGrantAccess":            canGrantAccess,
 			"accessWithoutConfirmation": accessWithoutConfirmation,
 			"canApproveRequests":        canApproveL1 || canApproveL2,
+			"canBackupSafe":             canBackup,
 		}
 		if sm.MembershipExpirationDate > 0 {
 			safePermDetail["membershipExpirationDate"] = UnixToISO8601(sm.MembershipExpirationDate)
@@ -1385,6 +1390,17 @@ func (b *builder) addSafeMembers() {
 				}, false)
 		}
 
+		// Backup rights copy the safe's files, still encrypted, out of the
+		// Vault (see addBackupAuthorizations).
+		if canBackup {
+			og.AddEdge("CyberArk_CanBackup", memberNodeID, safeNodeID,
+				"id", "id", map[string]interface{}{
+					"source":      "safeMember",
+					"permissions": matchedPermNames,
+					"inferred":    false,
+				}, false)
+		}
+
 		// Create approval edges for dual control
 		if canApproveL1 || canApproveL2 {
 			approvalLevel := 1
@@ -1433,6 +1449,69 @@ func (b *builder) addSafeMembers() {
 			node.Properties["safePermissions"] = SanitizeProperties(map[string]interface{}{"perms": perms})["perms"]
 		}
 	}
+}
+
+// addBackupAuthorizations links every user holding the "Backup All Safes"
+// vault authorization to each collected safe with a CyberArk_CanBackup edge.
+//
+// A backup (PAReplicate, or the Disaster Recovery replication) copies the
+// safes' files out of the Vault still encrypted, which is why the edge is not
+// traversable. Anyone who also obtains the Vault's key material — the recovery
+// private key (recprv.key), or the server key (server.key) with the Vault
+// database or the Backup.key — can decrypt that copy offline, outside the safe
+// permissions, dual control and the audit trail (Synacktiv,
+// cyberark-vault-dissector). The safe-member backupSafe permission is handled
+// in addSafeMembers.
+func (b *builder) addBackupAuthorizations() {
+	safeNodeIDs := make([]string, 0, len(b.safesByName))
+	seen := make(map[string]bool, len(b.safesByName))
+	for _, id := range b.safesByName {
+		if !seen[id] {
+			seen[id] = true
+			safeNodeIDs = append(safeNodeIDs, id)
+		}
+	}
+	if len(safeNodeIDs) == 0 {
+		return
+	}
+	sort.Strings(safeNodeIDs)
+
+	// One properties map serves every edge; edge properties are never
+	// modified afterwards.
+	props := map[string]interface{}{
+		"source":        "vaultAuthorization",
+		"authorization": "BackupAllSafes",
+		"inferred":      false,
+	}
+	holders := 0
+	for _, u := range b.in.Users {
+		if u.Username == "" || !hasVaultAuthorization(u.VaultAuthorization, BackupAllSafesAuthorization) {
+			continue
+		}
+		userNodeID := b.usersByUsername[u.Username]
+		if userNodeID == "" {
+			continue
+		}
+		holders++
+		for _, safeNodeID := range safeNodeIDs {
+			b.og.AddEdge("CyberArk_CanBackup", userNodeID, safeNodeID, "id", "id", props, false)
+		}
+	}
+	if holders > 0 {
+		b.logger.Infof("Linked %d users with the Backup All Safes authorization to %d safes", holders, len(safeNodeIDs))
+	}
+}
+
+// hasVaultAuthorization reports whether a user's vaultAuthorization list holds
+// the given authorization, compared after NormPermName so that both the API's
+// "BackupAllSafes" and the display form "Backup All Safes" match.
+func hasVaultAuthorization(auths []interface{}, want string) bool {
+	for _, a := range auths {
+		if s, ok := a.(string); ok && NormPermName(s) == want {
+			return true
+		}
+	}
+	return false
 }
 
 // addAccountActivities creates one CyberArk_UsedAccount edge per user and
