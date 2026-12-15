@@ -261,10 +261,10 @@ func TestListUsersEnrichesIndividuallyWhenBulkExtendedDetailsTimesOut(t *testing
 			})
 		case "/PasswordVault/API/Users/42":
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"id":       "42",
-				"username": "alice",
-				"source":   "LDAP",
-				"userDN":   "CN=alice,OU=Users,DC=corp,DC=local",
+				"id":                "42",
+				"username":          "alice",
+				"source":            "LDAP",
+				"distinguishedName": "CN=alice,OU=Users,DC=corp,DC=local",
 				"personalDetails": map[string]string{
 					"email": "alice@corp.local",
 				},
@@ -381,7 +381,7 @@ func TestAuthenticatePersistsCookiesForAPIRequests(t *testing.T) {
 				t.Fatalf("Authorization header = %q, want token", r.Header.Get("Authorization"))
 			}
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"Users": []map[string]string{{"username": "cookie-user"}},
+				"Users": []map[string]interface{}{{"username": "cookie-user", "enableUser": true}},
 			})
 		default:
 			t.Fatalf("unexpected path: %s", r.URL.Path)
@@ -474,7 +474,7 @@ func TestAuthenticateIdentityOAuthFlow(t *testing.T) {
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"Users": []map[string]string{{"username": "cloud-user"}},
+				"Users": []map[string]interface{}{{"username": "cloud-user", "enableUser": true}},
 			})
 		default:
 			t.Fatalf("unexpected path: %s", r.URL.Path)
@@ -868,5 +868,79 @@ func TestMorePages(t *testing.T) {
 		if got := morePages(tc.pageLen, tc.limit, tc.nextLink); got != tc.want {
 			t.Errorf("morePages(%d, %d, %q) = %v, want %v", tc.pageLen, tc.limit, tc.nextLink, got, tc.want)
 		}
+	}
+}
+
+// The Users list, even with ExtendedDetails, leaves out enableUser, suspended
+// and distinguishedName. Users missing them are completed from
+// GET /API/Users/{id}; users the list already describes fully are not
+// fetched again.
+func TestListUsersFetchesStatusTheListLeavesOut(t *testing.T) {
+	details := map[string]map[string]interface{}{
+		"1": {"id": 1, "username": "ldap-user", "source": "LDAP", "enableUser": true, "suspended": false,
+			"distinguishedName": "CN=ldap-user,OU=Users,DC=corp,DC=local"},
+		"2": {"id": 2, "username": "suspended-user", "source": "CyberArk", "enableUser": true, "suspended": true},
+		"3": {"id": 3, "username": "disabled-user", "source": "CyberArk", "enableUser": false, "suspended": false},
+	}
+	var detailCalls []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/PasswordVault/API/Users" {
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"Users": []map[string]interface{}{
+				{"id": 1, "username": "ldap-user", "source": "LDAP"},
+				{"id": 2, "username": "suspended-user", "source": "CyberArk"},
+				{"id": 3, "username": "disabled-user", "source": "CyberArk"},
+				{"id": 4, "username": "local-user", "source": "CyberArk", "enableUser": true, "suspended": false},
+			}})
+			return
+		}
+		id := strings.TrimPrefix(r.URL.Path, "/PasswordVault/API/Users/")
+		detailCalls = append(detailCalls, id)
+		d, ok := details[id]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(d)
+	}))
+	defer server.Close()
+
+	client := testClient(server.URL)
+	client.UserEnrichmentWorkers = 1
+
+	users, err := client.ListUsers(nil)
+	if err != nil {
+		t.Fatalf("ListUsers returned error: %v", err)
+	}
+	if len(users) != 4 {
+		t.Fatalf("expected 4 users, got %d", len(users))
+	}
+	want := []struct {
+		name               string
+		enabled, suspended bool
+		dn                 string
+	}{
+		{"ldap-user", true, false, "CN=ldap-user,OU=Users,DC=corp,DC=local"},
+		{"suspended-user", true, true, ""},
+		{"disabled-user", false, false, ""},
+		{"local-user", true, false, ""},
+	}
+	for i, w := range want {
+		u := users[i]
+		if u.Username != w.name {
+			t.Fatalf("user %d is %q, want %q", i, u.Username, w.name)
+		}
+		if u.Enabled == nil || *u.Enabled != w.enabled {
+			t.Errorf("%s: enabled = %v, want %v", w.name, u.Enabled, w.enabled)
+		}
+		if u.Suspended == nil || *u.Suspended != w.suspended {
+			t.Errorf("%s: suspended = %v, want %v", w.name, u.Suspended, w.suspended)
+		}
+		if u.UserDN != w.dn {
+			t.Errorf("%s: DN = %q, want %q", w.name, u.UserDN, w.dn)
+		}
+	}
+	if !reflect.DeepEqual(detailCalls, []string{"1", "2", "3"}) {
+		t.Errorf("details fetched for %v, want only the users the list left incomplete [1 2 3]", detailCalls)
 	}
 }

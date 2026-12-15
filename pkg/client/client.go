@@ -682,8 +682,12 @@ func mergeUserDetails(base models.User, details models.User) models.User {
 		base.GroupsMembership = details.GroupsMembership
 	}
 	base.ComponentUser = details.ComponentUser
-	base.Enabled = details.Enabled
-	base.Suspended = details.Suspended
+	if details.Enabled != nil {
+		base.Enabled = details.Enabled
+	}
+	if details.Suspended != nil {
+		base.Suspended = details.Suspended
+	}
 	base.PersonalDetails = details.PersonalDetails
 	return base
 }
@@ -1629,8 +1633,39 @@ func (c *Client) ListUsers(limitCount *int) ([]models.User, error) {
 		users = users[:*limitCount]
 	}
 
+	// The Users list, even with ExtendedDetails, leaves out enableUser,
+	// suspended and distinguishedName on the PVWA versions we have seen:
+	// those come only from GET /API/Users/{id}. Without them every user
+	// would read as disabled and, unless its source says LDAP, as local.
+	// Fetch details for just the users the list left incomplete, so a PVWA
+	// that does return them in the list costs no extra calls.
+	users = c.enrichUsersMissingStatus(users, extendedDetailsTimeout)
+
 	c.Logger.Infof("Collected %d users", len(users))
 	return users, nil
+}
+
+// enrichUsersMissingStatus fetches per-user details for the users whose
+// enabled state the list did not report, and leaves the others untouched.
+func (c *Client) enrichUsersMissingStatus(users []models.User, timeout time.Duration) []models.User {
+	missing := make([]int, 0)
+	for i, u := range users {
+		if !u.StatusReported() {
+			missing = append(missing, i)
+		}
+	}
+	if len(missing) == 0 {
+		return users
+	}
+	subset := make([]models.User, len(missing))
+	for j, i := range missing {
+		subset[j] = users[i]
+	}
+	enriched := c.enrichUsersWithDetails(subset, timeout)
+	for j, i := range missing {
+		users[i] = enriched[j]
+	}
+	return users
 }
 
 func decodeUsersResponse(body io.Reader) ([]models.User, error) {
@@ -1741,7 +1776,7 @@ func (c *Client) enrichUsersWithDetails(users []models.User, timeout time.Durati
 
 	if n := failed.Load(); n > 0 {
 		c.Logger.Warnf("Failed to enrich %d/%d users individually; keeping basic user data for those users", n, len(users))
-		c.noteIncomplete("details could not be fetched for %d of %d users; their group memberships and vault authorizations may be missing", n, len(users))
+		c.noteIncomplete("details could not be fetched for %d of %d users; their enabled/suspended state, LDAP DN, group memberships and vault authorizations may be missing", n, len(users))
 	}
 
 	return enrichedUsers

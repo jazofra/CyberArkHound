@@ -16,7 +16,7 @@ Exports are **deterministic**: nodes are written sorted by `id`, edges by `(kind
 
 ### CyberArk_User Properties
 - **Identity**: `userId`, `name`, `userType`, `source`, `isLDAPSynced`
-- **Status**: `enabled`, `suspended`, `componentUser`
+- **Status**: `enabled`, `suspended` (left off when PVWA did not report them), `componentUser`
 - **Authentication**: `allowedAuthenticationMethods`, `vaultAuthorization`
 - **Directory**: `distinguishedName`, `location`, `authorizedInterfaces`
 - **Personal Details**: `firstName`, `lastName`, `email`, `businessEmail`, `businessPhone`, `mobilePhone`, `title`, `organization`, `department`, `profession`, `address` (street, city, state, zip, country)

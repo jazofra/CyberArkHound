@@ -256,8 +256,6 @@ func (b *builder) addUsers() {
 			"name":                         u.Username,
 			"userId":                       models.IDString(u.ID),
 			"isLDAPSynced":                 isLDAP,
-			"enabled":                      u.Enabled,
-			"suspended":                    u.Suspended,
 			"distinguishedName":            u.UserDN,
 			"authorizedInterfaces":         u.AuthorizedInterfaces,
 			"componentUser":                u.ComponentUser,
@@ -286,6 +284,15 @@ func (b *builder) addUsers() {
 			"department":                   u.PersonalDetails.Department,
 			"profession":                   u.PersonalDetails.Profession,
 			"safePermissions":              []interface{}{}, // Will be populated later
+		}
+
+		// enabled/suspended are set only when PVWA reported them: a user
+		// whose details could not be fetched is unknown, not disabled.
+		if u.Enabled != nil {
+			props["enabled"] = *u.Enabled
+		}
+		if u.Suspended != nil {
+			props["suspended"] = *u.Suspended
 		}
 
 		// Extract group membership

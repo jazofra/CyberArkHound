@@ -169,7 +169,7 @@ func newFakePVWA(t *testing.T) *fakePVWA {
 				w.WriteHeader(http.StatusForbidden)
 				return
 			}
-			write(`{"Users":[{"id":1,"username":"alice","groupsMembership":[{"groupName":"Ops"}]},{"id":2,"username":"bob"}]}`)
+			write(`{"Users":[{"id":1,"username":"alice","enableUser":true,"groupsMembership":[{"groupName":"Ops"}]},{"id":2,"username":"bob","enableUser":true}]}`)
 		case "/PasswordVault/API/UserGroups":
 			write(`{"value":[{"id":10,"groupName":"Ops"}]}`)
 		case "/PasswordVault/API/UserGroups/10":

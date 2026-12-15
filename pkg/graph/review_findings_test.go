@@ -42,13 +42,13 @@ func reviewVault() BuildInput {
 	return BuildInput{
 		PVWATag: "TEST",
 		Users: []models.User{
-			{Username: "alice", Enabled: true},
-			{Username: "bob", Enabled: true},
-			{Username: "carol", Enabled: true},
-			{Username: "dave", Enabled: false},
-			{Username: "erin", Enabled: true, Suspended: true},
-			{Username: "frank", Enabled: true},
-			{Username: "idle", Enabled: false},
+			{Username: "alice", Enabled: models.Bool(true)},
+			{Username: "bob", Enabled: models.Bool(true)},
+			{Username: "carol", Enabled: models.Bool(true)},
+			{Username: "dave", Enabled: models.Bool(false)},
+			{Username: "erin", Enabled: models.Bool(true), Suspended: models.Bool(true)},
+			{Username: "frank", Enabled: models.Bool(true)},
+			{Username: "idle", Enabled: models.Bool(false)},
 		},
 		Platforms: []models.Platform{dual, {General: models.PlatformGeneral{ID: "Open", Name: "Open"}}},
 		Safes: []models.Safe{
@@ -120,8 +120,8 @@ func TestComputeFindings_AccessReview(t *testing.T) {
 func TestComputeFindings_EnabledNotReported(t *testing.T) {
 	in := reviewVault()
 	for i := range in.Users {
-		in.Users[i].Enabled = false
-		in.Users[i].Suspended = false
+		in.Users[i].Enabled = nil
+		in.Users[i].Suspended = nil
 	}
 	og, _ := BuildOpenGraph(in, quietLogger())
 	if f := findingByID(ComputeFindings(og), "INACTIVE_USER_WITH_ACCESS"); f != nil {
