@@ -33,7 +33,7 @@ func Vault(safes, accountsPerSafe int) graph.BuildInput {
 			DN: fmt.Sprintf("CN=Group%d,OU=Groups,DC=corp,DC=local", g), Directory: "corp.local", Members: members})
 	}
 	for u := 0; u < users; u++ {
-		in.Users = append(in.Users, models.User{ID: float64(u), Username: fmt.Sprintf("user%d", u), Source: "LDAP", Enabled: true,
+		in.Users = append(in.Users, models.User{ID: float64(u), Username: fmt.Sprintf("user%d", u), Source: "LDAP", Enabled: models.Bool(true),
 			UserDN:           fmt.Sprintf("CN=User %d,OU=Users,DC=corp,DC=local", u),
 			GroupsMembership: []models.UserGroupMembership{{GroupName: fmt.Sprintf("Group%d", r.Intn(groups))}}})
 	}

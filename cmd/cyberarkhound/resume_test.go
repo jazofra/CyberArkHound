@@ -93,7 +93,13 @@ func (f *multiSafePVWA) serve(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case path == "/PasswordVault/API/Users":
+		// Like PVWA, the list leaves out enableUser and suspended; they
+		// come from the per-user details below.
 		write(`{"Users":[{"id":1,"username":"alice"},{"id":2,"username":"bob"}]}`)
+	case path == "/PasswordVault/API/Users/1":
+		write(`{"id":1,"username":"alice","enableUser":true,"suspended":false}`)
+	case path == "/PasswordVault/API/Users/2":
+		write(`{"id":2,"username":"bob","enableUser":true,"suspended":false}`)
 	case path == "/PasswordVault/API/UserGroups":
 		write(`{"value":[{"id":10,"groupName":"Ops"}]}`)
 	case path == "/PasswordVault/API/UserGroups/10":

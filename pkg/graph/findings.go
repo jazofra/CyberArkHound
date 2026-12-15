@@ -133,17 +133,6 @@ func ComputeFindings(og *OpenGraph) []Finding {
 		addPair("DUAL_CONTROL_BYPASS", p)
 	}
 
-	// A user's enabled flag is only meaningful when this PVWA reported it:
-	// the basic user list leaves it out, and it then reads as false for
-	// everyone.
-	enabledReported := false
-	for _, n := range og.Nodes {
-		if nodeHasKind(n, "CyberArk_User") && boolProp(n.Properties, "enabled") {
-			enabledReported = true
-			break
-		}
-	}
-
 	for _, n := range og.Nodes {
 		// A principal that holds permissions but is missing from the user
 		// and group lists cannot be reviewed like the others.
@@ -173,8 +162,11 @@ func ComputeFindings(og *OpenGraph) []Finding {
 				addNode("SAFE_NO_CPM", n)
 			}
 		case nodeHasKind(n, "CyberArk_User"):
+			// enabled is absent when PVWA did not report it: unknown, not
+			// disabled.
+			enabled, enabledKnown := n.Properties["enabled"].(bool)
 			if holdsPermissions[n.ID] && (boolProp(n.Properties, "suspended") ||
-				(enabledReported && !boolProp(n.Properties, "enabled"))) {
+				(enabledKnown && !enabled)) {
 				addNode("INACTIVE_USER_WITH_ACCESS", n)
 			}
 		case nodeHasKind(n, "CyberArk_Account"):

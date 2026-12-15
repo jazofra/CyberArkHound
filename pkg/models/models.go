@@ -2,17 +2,22 @@ package models
 
 // User represents a CyberArk user
 type User struct {
-	ID                           interface{}           `json:"id"`
-	Username                     string                `json:"username"`
-	Source                       string                `json:"source"`
-	UserType                     string                `json:"userType"`
-	ComponentUser                bool                  `json:"componentUser"`
-	Enabled                      bool                  `json:"enabled"`
-	Suspended                    bool                  `json:"suspended"`
-	VaultAuthorization           []interface{}         `json:"vaultAuthorization"`
-	AuthorizedInterfaces         []string              `json:"authorizedInterfaces"`
-	Location                     string                `json:"location"`
-	UserDN                       string                `json:"userDN"`
+	ID            interface{} `json:"id"`
+	Username      string      `json:"username"`
+	Source        string      `json:"source"`
+	UserType      string      `json:"userType"`
+	ComponentUser bool        `json:"componentUser"`
+	// Enabled is PVWA's enableUser flag. It is nil when the response left
+	// it out (the Users list does), which means unknown, not disabled.
+	Enabled *bool `json:"enableUser,omitempty"`
+	// Suspended is nil when the response left it out.
+	Suspended            *bool         `json:"suspended,omitempty"`
+	VaultAuthorization   []interface{} `json:"vaultAuthorization"`
+	AuthorizedInterfaces []string      `json:"authorizedInterfaces"`
+	Location             string        `json:"location"`
+	// UserDN is the LDAP distinguished name, which PVWA returns as
+	// distinguishedName (see UnmarshalJSON for older spellings).
+	UserDN                       string                `json:"distinguishedName,omitempty"`
 	AllowedAuthenticationMethods []string              `json:"allowedAuthenticationMethods"`
 	GroupsMembership             []UserGroupMembership `json:"groupsMembership"`
 	PersonalDetails              PersonalDetails       `json:"personalDetails"`

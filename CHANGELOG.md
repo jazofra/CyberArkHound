@@ -48,6 +48,15 @@ described by their [release notes](https://github.com/jazofra/CyberArkHound/rele
 
 ### Fixed
 
+- **Users read as disabled and not LDAP-synced.** PVWA returns the enabled
+  flag as `enableUser` and the LDAP DN as `distinguishedName`, but users were
+  decoded from `enabled` and `userDN`, so every user got `enabled: false`
+  and LDAP users whose `source` was missing got `isLDAPSynced: false`. The
+  Users list also leaves these fields out, so users it returns without them
+  are now completed from `GET /API/Users/{id}`. `enabled` and `suspended`
+  are left off a user node when PVWA did not report them, rather than set to
+  `false`.
+
 - Safes, safe members and accounts were listed only up to the first page
   shorter than the requested page size. A PVWA that caps the page size below
   that ended the listing after one page, without a warning. Listings now
